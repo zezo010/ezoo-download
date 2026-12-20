@@ -28,7 +28,17 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
+#ifdef Legacy
+; the build for Windows 7 / 8 / 8.1 (tools/legacy): one 32-bit program for
+; 32- and 64-bit Windows. Same program (same AppId, same folder): Windows 10
+; or 11 put on later is updated to the build for them by the program
+OutputBaseFilename=EzooDownload-Setup-Windows-7-8-8.1
+MinVersion=6.1sp1
+#else
 OutputBaseFilename=EzooDownload-Setup
+; Windows 10 / 11 (Windows 7 / 8 / 8.1 have EzooDownload-Setup-Windows-7-8-8.1.exe)
+MinVersion=10.0
+#endif
 #ifndef NoIcon
 SetupIconFile=..\crates\app\icon.ico
 #endif
@@ -44,8 +54,10 @@ UninstallDisplayName={#MyAppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+#ifndef Legacy
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 CloseApplications=yes
 RestartApplications=no
 
@@ -150,7 +162,12 @@ Source: "{#Stage}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; the helpers (our own ffmpeg, the official yt-dlp) go into {app}\tools; the
 ; program keeps them updated there (and fetches one again if it goes missing)
+#ifdef Legacy
+; Windows 7 / 8 / 8.1: yt-dlp is its Python build run by our Python (tools\python)
+Source: "{#Stage}\tools\*"; DestDir: "{app}\tools"; Excludes: "__pycache__,*.pyc"; Flags: ignoreversion skipifsourcedoesntexist recursesubdirs createallsubdirs
+#else
 Source: "{#Stage}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "{#Stage}\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\extension-firefox\*"; DestDir: "{app}\extension-firefox"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\ezoo-download-firefox.xpi"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
@@ -237,6 +254,36 @@ Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{userappdata}\Ezoo\EzooDownload\data\host"
 
 [Code]
+{ Windows 7 (seen on a 32-bit Windows 7): code of Windows or of a display
+  driver that Setup calls computes with floating point and trips Setup's
+  own floating point checks ("External exception C00002B4", again and
+  again on a page). Every other program has these checks off: Setup turns
+  them off too (msvcrt's _controlfp masks them for x87 and SSE alike). }
+function SetFloatControl(NewValue, Mask: Cardinal): Cardinal;
+  external '_controlfp@msvcrt.dll cdecl';
+
+procedure QuietFloat;
+begin
+  { _MCW_EM: invalid, denormal, divide by zero, overflow, underflow, inexact }
+  SetFloatControl($8001F, $8001F);
+end;
+
+function InitializeSetup: Boolean;
+begin
+  QuietFloat;
+  Result := True;
+end;
+
+procedure InitializeWizard;
+begin
+  QuietFloat;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  QuietFloat;
+end;
+
 function IsAutoUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:AUTOUPDATE|0}') = '1';
@@ -329,6 +376,7 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
+  QuietFloat;
   CloseApp;
   Result := True;
 end;
